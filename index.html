@@ -166,7 +166,7 @@ header h1 { font-size: 15px; font-weight: 600; color: var(--accent2); }
 <header>
   <h1>📊 투자 매크로 일지</h1>
   <span class="share-badge">👁 공유 뷰</span>
-  <span class="upd-badge">업데이트: 2026-12-01 00:18</span>
+  <span class="upd-badge">업데이트: 2026-12-01 05:51</span>
 </header>
 
 <div id="main-layout">
@@ -271,6 +271,7 @@ header h1 { font-size: 15px; font-weight: 600; color: var(--accent2); }
         <div class="tf-ctrl">
           <button class="tf-btn tf-active" data-slot="top" data-tf="day">일봉</button>
           <button class="tf-btn" data-slot="top" data-tf="week">주봉</button>
+          <button class="tf-btn" data-slot="top" data-tf="month">월봉</button>
           <button class="tf-btn" data-slot="top" data-tf="year">연봉</button>
         </div>
         <button class="chart-reset-btn" id="top-reset-btn" title="전체 보기">전체</button>
@@ -325,6 +326,7 @@ header h1 { font-size: 15px; font-weight: 600; color: var(--accent2); }
         <div class="tf-ctrl">
           <button class="tf-btn tf-active" data-slot="bot" data-tf="day">일봉</button>
           <button class="tf-btn" data-slot="bot" data-tf="week">주봉</button>
+          <button class="tf-btn" data-slot="bot" data-tf="month">월봉</button>
           <button class="tf-btn" data-slot="bot" data-tf="year">연봉</button>
         </div>
         <button class="chart-reset-btn" id="bot-reset-btn" title="전체 보기">전체</button>
@@ -379,6 +381,7 @@ header h1 { font-size: 15px; font-weight: 600; color: var(--accent2); }
         <div class="tf-ctrl">
           <button class="tf-btn tf-active" data-slot="third" data-tf="day">일봉</button>
           <button class="tf-btn" data-slot="third" data-tf="week">주봉</button>
+          <button class="tf-btn" data-slot="third" data-tf="month">월봉</button>
           <button class="tf-btn" data-slot="third" data-tf="year">연봉</button>
         </div>
         <button class="chart-reset-btn" id="third-reset-btn" title="전체 보기">전체</button>
@@ -549,6 +552,8 @@ function aggregateCandles(rows, tf) {
       const diff = day === 0 ? -6 : 1 - day; // 월요일 기준
       const mon = new Date(d); mon.setDate(d.getDate() + diff);
       key = mon.toISOString().slice(0, 10);
+    } else if (tf === 'month') {
+      key = r.date.slice(0, 7) + '-01';
     } else {
       key = r.date.slice(0, 4) + '-01-01';
     }
@@ -564,6 +569,20 @@ function aggregateCandles(rows, tf) {
   return order.map(k => groups[k]);
 }
 function lcData(slot) { return aggregateCandles(lcRows(lcState.keys[slot]), lcState.tf[slot]); }
+
+// 이평선: 일봉·주봉 200/400, 월봉 20/60 (연봉은 없음)
+const MA_SET = { day:[200,400], week:[200,400], month:[20,60] };
+const MA_UNIT = { day:'일', week:'주', month:'개월' };
+const MA_COLORS = ['#fbbf24', '#a78bfa'];
+function calcMA(rows, len) {
+  const out = []; let sum = 0;
+  for (let i = 0; i < rows.length; i++) {
+    sum += rows[i].close;
+    if (i >= len) sum -= rows[i - len].close;
+    if (i >= len - 1) out.push({ time:rows[i].date, value:sum / len });
+  }
+  return out;
+}
 
 // 보조지표 (WR + 스토캐스틱 슬로우)
 function calcWR(data, period) {
@@ -803,6 +822,16 @@ function makeLargeChart(containerId, slot) {
     borderUpColor:'#ef5350', borderDownColor:'#1976d2',
     wickUpColor:'#ef5350', wickDownColor:'#1976d2',
   });
+  // 이평선 2개 (축은 캔들 기준으로만 맞춤 → 캔들이 눌리지 않게)
+  lcState.ma = lcState.ma || {};
+  lcState.ma[slot] = MA_COLORS.map(c => chart.addLineSeries({
+    color:c, lineWidth:1.5, lastValueVisible:false, priceLineVisible:false,
+    crosshairMarkerVisible:false, autoscaleInfoProvider: () => null,
+  }));
+  const maLegend = document.createElement('div');
+  maLegend.id = 'ma-legend-' + slot;
+  maLegend.style.cssText = 'position:absolute;top:4px;left:6px;z-index:6;font-size:10px;pointer-events:none;';
+  container.appendChild(maLegend);
   lcState.charts[slot] = chart;
   lcState.series[slot] = series;
   if (slot === 'top') mainChart = chart; else if (slot === 'bot') subChart = chart;
@@ -862,6 +891,10 @@ function fillLargeChart(slot) {
   const rows = lcData(slot);
   if (!rows.length) return;
   lcState.series[slot].setData(rows.map(r => ({ time:r.date, open:r.open, high:r.high, low:r.low, close:r.close })));
+  const lens = MA_SET[lcState.tf[slot]] || [];
+  lcState.ma[slot].forEach((ser, i) => ser.setData(lens[i] ? calcMA(rows, lens[i]) : []));
+  const lg = document.getElementById('ma-legend-' + slot);
+  if (lg) lg.innerHTML = lens.map((l, i) => '<span style="color:' + MA_COLORS[i] + ';margin-right:6px;">' + l + MA_UNIT[lcState.tf[slot]] + (rows.length < l ? '(데이터부족)' : '') + '</span>').join('');
   lcState.charts[slot].timeScale().fitContent();
   document.getElementById(slot + '-mkt-name').textContent = LC_NAMES[lcState.keys[slot]] || lcState.keys[slot];
   computeIndicators(slot);
